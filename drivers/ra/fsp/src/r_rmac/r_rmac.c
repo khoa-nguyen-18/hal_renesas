@@ -54,6 +54,11 @@
 #define RMAC_WRITE_CFG_TX_TIMESTAMP_ENABLE    (1)
 #define RMAC_GET_TX_TIMESTAMP_WAIT_TIME       (10000)
 
+/* Poll for the TX timestamp when a queue starts. The user reads the timestamp queue itself when disabled. */
+#ifndef RMAC_CFG_TX_TIMESTAMP_POLL_ENABLE
+ #define RMAC_CFG_TX_TIMESTAMP_POLL_ENABLE    (1)
+#endif
+
 /* Timestamp sequence number mask. */
 #define RMAC_TS_SEQUENCE_NUMBER_MASK          (0x7F)
 
@@ -99,7 +104,10 @@ static rmac_buffer_node_t * r_rmac_buffer_dequeue(rmac_buffer_queue_t * p_queue)
 static void                 r_rmac_buffer_enqueue(rmac_buffer_queue_t * p_queue, rmac_buffer_node_t * p_node);
 static fsp_err_t            r_rmac_get_rx_queue(rmac_instance_ctrl_t * p_instance_ctrl, uint32_t queue_index);
 static fsp_err_t            r_rmac_set_rx_queue(rmac_instance_ctrl_t * p_instance_ctrl, uint32_t queue_index);
+
+#if RMAC_CFG_TX_TIMESTAMP_POLL_ENABLE
 static fsp_err_t            r_rmac_get_tx_timestamp(rmac_instance_ctrl_t * p_instance_ctrl);
+#endif
 
 /***********************************************************************************************************************
  * ISR prototypes
@@ -1628,6 +1636,7 @@ static fsp_err_t r_rmac_start_tx_queue (rmac_instance_ctrl_t * p_instance_ctrl, 
 
     if (RMAC_WRITE_CFG_TX_TIMESTAMP_ENABLE == p_instance_ctrl->write_cfg.tx_timestamp_enable)
     {
+#if RMAC_CFG_TX_TIMESTAMP_POLL_ENABLE
         for (uint32_t i = 0; i < RMAC_GET_TX_TIMESTAMP_WAIT_TIME; i++)
         {
             /* If found tx timestamp, break from wait time. */
@@ -1636,6 +1645,7 @@ static fsp_err_t r_rmac_start_tx_queue (rmac_instance_ctrl_t * p_instance_ctrl, 
                 break;
             }
         }
+#endif
 
         /* Clear write configuration for next write */
         p_instance_ctrl->write_cfg.tx_timestamp_enable = 0;
@@ -1844,17 +1854,21 @@ static fsp_err_t r_rmac_set_rx_queue (rmac_instance_ctrl_t * p_instance_ctrl, ui
     return set_err;
 }
 
+#if RMAC_CFG_TX_TIMESTAMP_POLL_ENABLE
 static fsp_err_t r_rmac_get_tx_timestamp (rmac_instance_ctrl_t * p_instance_ctrl)
 {
     fsp_err_t                            err                 = FSP_ERR_NOT_FOUND;
     rmac_extended_cfg_t                * p_rmac_extended_cfg = (rmac_extended_cfg_t *) p_instance_ctrl->p_cfg->p_extend;
     layer3_switch_descriptor_queue_cfg_t queue_cfg           = p_rmac_extended_cfg->p_ts_queue->queue_cfg;
 
-    /* Search tx timestamp from ts reception descriptor that has same timestamp id and not empty. */
+    /* Search tx timestamp from ts reception descriptor that has same timestamp id and not empty.
+     * Ports using the same gPTP timer share the queue, so also match the port that took the timestamp. */
     for (uint8_t i = 0; i < (queue_cfg.array_length - 1); i++)
     {
         if ((LAYER3_SWITCH_DESCRIPTOR_TYPE_FEMPTY_ND !=
              queue_cfg.p_ts_descriptor_array[i].ts_reception_descriptor_result.dt) &&
+            (p_instance_ctrl->p_cfg->channel ==
+             queue_cfg.p_ts_descriptor_array[i].ts_reception_descriptor_result.dpn) &&
             (((p_instance_ctrl->tx_timestamp_seq_num - 1) & RMAC_TS_SEQUENCE_NUMBER_MASK) ==
              queue_cfg.p_ts_descriptor_array[i].ts_reception_descriptor_result.tsun))
         {
@@ -1873,6 +1887,8 @@ static fsp_err_t r_rmac_get_tx_timestamp (rmac_instance_ctrl_t * p_instance_ctrl
 
     return err;
 }
+
+#endif
 
 /***********************************************************************************************************************
  * Function Name: r_rmac_switch_interrupt_callback
