@@ -29,6 +29,12 @@ extern "C" {
 #define LAYER3_SWITCH_CFG_GPTP_ENABLE 0
 #endif
 
+#if defined(CONFIG_ETH_RENESAS_RA_QBV)
+#define LAYER3_SWITCH_CFG_TAS_ENABLE 1
+#else
+#define LAYER3_SWITCH_CFG_TAS_ENABLE 0
+#endif
+
 #ifdef __cplusplus
 }
 #endif
