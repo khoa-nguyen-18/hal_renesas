@@ -55,7 +55,8 @@ typedef struct st_rmac_queue_info
 typedef struct st_rmac_write_cfg
 {
     uint32_t tx_timestamp_enable : 1;  ///< Enable to get TX timestamp.
-    uint32_t reserved            : 31;
+    uint32_t ipv                 : 3;  ///< Internal priority value of transmitted frames.
+    uint32_t reserved            : 28;
 } rmac_write_cfg_t;
 
 /** Timestamp. */

@@ -194,6 +194,7 @@ fsp_err_t R_RMAC_Open (ether_ctrl_t * const p_ctrl, ether_cfg_t const * const p_
     p_instance_ctrl->tx_timestamp.sec_upper        = 0;
     p_instance_ctrl->tx_timestamp_seq_num          = 0;
     p_instance_ctrl->write_cfg.tx_timestamp_enable = 0;
+    p_instance_ctrl->write_cfg.ipv                 = 0;
 
     /* Set callback and context pointers, if configured */
     p_instance_ctrl->p_callback        = p_cfg->p_callback;
@@ -889,6 +890,7 @@ fsp_err_t R_RMAC_SetWriteConfig (ether_ctrl_t * const p_ctrl, rmac_write_cfg_t *
 #endif
 
     p_instance_ctrl->write_cfg.tx_timestamp_enable = p_write_cfg->tx_timestamp_enable;
+    p_instance_ctrl->write_cfg.ipv                 = p_write_cfg->ipv;
 
     return FSP_SUCCESS;
 }
@@ -1582,6 +1584,7 @@ static fsp_err_t r_rmac_set_tx_buffer (rmac_instance_ctrl_t * p_instance_ctrl,
     descriptor.basic.die    = 1;
     descriptor.info1_tx.dv  = RMAC_DESCRIPTOR_FIELD_DV_MASK & (1 << p_instance_ctrl->p_cfg->channel);
     descriptor.info1_tx.fmt = 1;
+    descriptor.info1_tx.ipv = p_instance_ctrl->write_cfg.ipv;
 
     if (RMAC_WRITE_CFG_TX_TIMESTAMP_ENABLE == p_instance_ctrl->write_cfg.tx_timestamp_enable)
     {
@@ -1850,11 +1853,14 @@ static fsp_err_t r_rmac_get_tx_timestamp (rmac_instance_ctrl_t * p_instance_ctrl
     rmac_extended_cfg_t                * p_rmac_extended_cfg = (rmac_extended_cfg_t *) p_instance_ctrl->p_cfg->p_extend;
     layer3_switch_descriptor_queue_cfg_t queue_cfg           = p_rmac_extended_cfg->p_ts_queue->queue_cfg;
 
-    /* Search tx timestamp from ts reception descriptor that has same timestamp id and not empty. */
+    /* Search tx timestamp from ts reception descriptor that has same timestamp id and not empty.
+     * Ports using the same gPTP timer share the queue, so also match the port that took the timestamp. */
     for (uint8_t i = 0; i < (queue_cfg.array_length - 1); i++)
     {
         if ((LAYER3_SWITCH_DESCRIPTOR_TYPE_FEMPTY_ND !=
              queue_cfg.p_ts_descriptor_array[i].ts_reception_descriptor_result.dt) &&
+            (p_instance_ctrl->p_cfg->channel ==
+             queue_cfg.p_ts_descriptor_array[i].ts_reception_descriptor_result.dpn) &&
             (((p_instance_ctrl->tx_timestamp_seq_num - 1) & RMAC_TS_SEQUENCE_NUMBER_MASK) ==
              queue_cfg.p_ts_descriptor_array[i].ts_reception_descriptor_result.tsun))
         {
