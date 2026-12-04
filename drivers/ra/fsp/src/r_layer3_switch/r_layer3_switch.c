@@ -74,6 +74,7 @@
 #define LAYER3_SWITCH_LINK_SPEED_100M                        (100000000)
 #define LAYER3_SWITCH_LINK_SPEED_1G                          (1000000000)
 #define LAYER3_SWITCH_MAXIMUM_FRAME_SIZE                     (1514U)
+#define LAYER3_SWITCH_CBS_QUEUE_BITMASK                      ((1U << BSP_FEATURE_ESWM_ETHA_IPV_QUEUE_NUM) - 1U)
 
 /* FRER feature. */
 #define LAYER3_SWITCH_FWSEQNGC_REGISTER_OFFSET               (0x08)
@@ -1348,6 +1349,67 @@ fsp_err_t R_LAYER3_SWITCH_EnableTAS (ether_switch_ctrl_t * const p_ctrl, uint8_t
 
     return err;
 }                                      /* End of function R_LAYER3_SWITCH_EnableTAS() */
+
+/*******************************************************************************************************************//**
+ * Write the Credit Based Shaper registers of a port. Only the CBS registers are written, so it can be called while the
+ * port is operating.
+ *
+ * @retval  FSP_SUCCESS                  CBS configured successfully.
+ * @retval  FSP_ERR_ASSERTION            Pointer to control block is NULL.
+ * @retval  FSP_ERR_NOT_OPEN             The control block has not been opened.
+ * @retval  FSP_ERR_INVALID_POINTER      Pointer to a argument is NULL.
+ * @retval  FSP_ERR_INVALID_ARGUMENT     Port number is invalid.
+ * @retval  FSP_ERR_INVALID_MODE         ETHA is not in CONFIG or OPERATION mode.
+ * @retval  FSP_ERR_UNSUPPORTED          CBS feature is not enabled in the configuration.
+ **********************************************************************************************************************/
+fsp_err_t R_LAYER3_SWITCH_ConfigureCBS (ether_switch_ctrl_t * const                  p_ctrl,
+                                        uint8_t                                      port,
+                                        layer3_switch_cbs_credit_cfg_t const * const p_credit_cfg)
+{
+    fsp_err_t err = FSP_SUCCESS;
+#if LAYER3_SWITCH_CFG_CBS_ENABLE
+    layer3_switch_instance_ctrl_t * p_instance_ctrl = (layer3_switch_instance_ctrl_t *) p_ctrl;
+    R_ETHA0_Type                  * p_etha_reg;
+    uint8_t                         enable_cbs_bitmask = 0;
+ #if LAYER3_SWITCH_CFG_PARAM_CHECKING_ENABLE
+    FSP_ASSERT(p_instance_ctrl);
+    FSP_ERROR_RETURN(LAYER3_SWITCH_OPEN == p_instance_ctrl->open, FSP_ERR_NOT_OPEN);
+    FSP_ERROR_RETURN(port < BSP_FEATURE_ETHER_NUM_CHANNELS, FSP_ERR_INVALID_ARGUMENT);
+    FSP_ERROR_RETURN(NULL != p_credit_cfg, FSP_ERR_INVALID_POINTER);
+ #else
+    FSP_PARAMETER_NOT_USED(p_instance_ctrl);
+ #endif
+    p_etha_reg = (R_ETHA0_Type *) (R_ETHA0_BASE + (LAYER3_SWITCH_ETHA_REG_SIZE * port));
+
+    /* The CBS registers can not be written in RESET and DISABLE modes. */
+    FSP_ERROR_RETURN((LAYER3_SWITCH_AGENT_MODE_CONFIG == p_etha_reg->EAMS_b.OPS) ||
+                     (LAYER3_SWITCH_AGENT_MODE_OPERATION == p_etha_reg->EAMS_b.OPS),
+                     FSP_ERR_INVALID_MODE);
+
+    for (uint8_t i = 0; i < BSP_FEATURE_ESWM_ETHA_IPV_QUEUE_NUM; i++)
+    {
+        if (0U != p_credit_cfg->civ_list[i])
+        {
+            *((volatile uint32_t *) ((uint8_t *) &p_etha_reg->EACAIVC0 + (4 * i))) =
+                p_credit_cfg->civ_list[i] & R_ETHA0_EACAIVC0_CIV_Msk;
+            *((volatile uint32_t *) ((uint8_t *) &p_etha_reg->EACAULC0 + (4 * i))) =
+                p_credit_cfg->cul_list[i] & R_ETHA0_EACAULC0_CUL_Msk;
+            enable_cbs_bitmask |= (uint8_t) (1U << i);
+        }
+    }
+
+    /* Apply the settings of all queues, so a queue disabled here is disabled in operation too. */
+    p_etha_reg->EACAEC = enable_cbs_bitmask;
+    p_etha_reg->EACC   = LAYER3_SWITCH_CBS_QUEUE_BITMASK;
+#else
+    FSP_PARAMETER_NOT_USED(p_ctrl);
+    FSP_PARAMETER_NOT_USED(port);
+    FSP_PARAMETER_NOT_USED(p_credit_cfg);
+    err = FSP_ERR_UNSUPPORTED;
+#endif
+
+    return err;
+}                                      /* End of function R_LAYER3_SWITCH_ConfigureCBS() */
 
 /*******************************************************************************************************************//**
  * @} (end addtogroup LAYER3_SWITCH)

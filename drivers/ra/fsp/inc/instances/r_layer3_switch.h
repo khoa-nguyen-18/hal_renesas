@@ -428,6 +428,13 @@ typedef struct st_layer3_switch_cbs_cfg
     uint8_t max_burst_num_list[8];     ///< Maximum burst frame number of each queue.
 } layer3_switch_cbs_cfg_t;
 
+/** CBS credit values of each queue. */
+typedef struct st_layer3_switch_cbs_credit_cfg
+{
+    uint32_t civ_list[8];              ///< Credit increment value [1/65536 byte per ESWCLK cycle]. 0: not shaped.
+    uint32_t cul_list[8];              ///< Credit upper limit [byte].
+} layer3_switch_cbs_credit_cfg_t;
+
 /** Configuration of each Ethernet port. */
 typedef struct st_layer3_switch_port_cfg
 {
@@ -748,6 +755,9 @@ fsp_err_t R_LAYER3_SWITCH_ConfigureTAS(ether_switch_ctrl_t * const p_ctrl,
                                        uint8_t                     port,
                                        layer3_switch_tas_cfg_t   * p_tas_cfg);
 fsp_err_t R_LAYER3_SWITCH_EnableTAS(ether_switch_ctrl_t * const p_ctrl, uint8_t port);
+fsp_err_t R_LAYER3_SWITCH_ConfigureCBS(ether_switch_ctrl_t * const                  p_ctrl,
+                                       uint8_t                                      port,
+                                       layer3_switch_cbs_credit_cfg_t const * const p_credit_cfg);
 
 /*******************************************************************************************************************//**
  * @} (end addtogroup LAYER3_SWITCH)
